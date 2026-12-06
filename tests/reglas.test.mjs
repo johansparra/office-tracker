@@ -16,9 +16,12 @@ const { siguienteEstado, tipoValido }=await import('../js/nucleo/marcado.js');
 const { avisosDeseados, avisoSobra, diasNoFui, tituloAviso, cuerpoAviso }=await import('../js/nucleo/avisos.js');
 const K=await import('../js/nucleo/conflictos.js');
 const R=await import('../js/nucleo/registro.js');
+const O=await import('../js/nucleo/oncall.js');
 
 const d=(y,m,dd,h=0,mi=0)=>new Date(y,m-1,dd,h,mi);
 const OCT=(data={},hoy=d(2026,10,7))=>calcularMes(data,2026,9,hoy);
+const DIC=(data={},hoy=d(2026,12,1),oc)=>calcularMes(data,2026,11,hoy,oc);    // diciembre 2026: festivos mar 8 y vie 25
+const vacs=ks=>Object.fromEntries(ks.map(k=>[k,'vacation']));
 const ms=s=>new Date(s).getTime();
 const plano=x=>JSON.parse(JSON.stringify(x));   // objetos del navegador simulado → objetos normales para comparar
 const tok=(inicio='2026-10-07T09:00:00')=>({token:'tok-pre',exp:ms(inicio)+50*60*1000,scope:SCOPE});
@@ -68,6 +71,47 @@ test('RN-04 meta ajustada = base − semanas con festivo o día libre (nunca neg
   assert.equal(calcularMes({},2027,7,d(2027,8,1)).target,10);             // agosto 2027 (base 12): Boyacá (sáb 7) y Asunción (lun 16)
   const todo={}; for(let i=1;i<=31;i++) todo[`2026-10-${String(i).padStart(2,'0')}`]='vacation';
   const s=OCT(todo); assert.equal(s.adjN,5); assert.equal(s.target,3); assert.ok(s.target>=0);
+});
+test('RN-31 desde diciembre 2026 cada día hábil de vacaciones resta 1 de la meta y de la cuota de su semana',()=>{
+  assert.deepEqual(reglaMes(2026,11),{desde:'2026-12',base:12,sem:3,vacPorDia:true});
+  assert.deepEqual(reglaMes(2026,10),{desde:'2026-11',base:12,sem:3});              // noviembre sigue con la regla anterior
+  assert.equal(DIC().target,10); assert.deepEqual(DIC().ws.map(w=>w.quota),[3,2,3,2,3]);
+  const vac=vacs(['2026-12-21','2026-12-22','2026-12-23','2026-12-24','2026-12-28','2026-12-29','2026-12-30','2026-12-31']);
+  assert.equal(DIC(vac).target,2); assert.equal(DIC(vac).adjN,10); assert.deepEqual(DIC(vac).ws.map(w=>w.quota),[3,2,3,0,0]);   // ejemplo del diseño
+  assert.equal(DIC(vacs(['2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-21'])).target,4);   // 6 días seguidos: de 10 a 4
+  assert.equal(DIC(vacs(['2026-12-16'])).target,9); assert.equal(DIC(vacs(['2026-12-16'])).ws[2].quota,2);
+  assert.equal(DIC(vacs(['2026-12-19','2026-12-20'])).target,9);                  // 🏖️ en fin de semana = festivo de la semana (una vez)
+  assert.equal(DIC(vacs(['2026-12-08'])).target,10);                              // festivo y 🏖️ el mismo día: no se descuenta dos veces
+  assert.equal(calcularMes(vacs(['2026-11-11','2026-11-12']),2026,10,d(2026,11,2)).target,9);   // noviembre: 1 por semana
+});
+test('RN-31 un mes entero de vacaciones deja la meta en 0, nunca negativa',()=>{
+  const todo={}; for(let i=1;i<=31;i++) todo[`2026-12-${String(i).padStart(2,'0')}`]='vacation';
+  const s=DIC(todo); assert.equal(s.target,0); assert.ok(s.ws.every(w=>w.quota===0)); assert.equal(s.remaining,0); assert.equal(s.done,true);
+});
+test('RN-32 una semana on-call cuenta como cumplida: suma la cuota de esa semana en el mes',()=>{
+  const oc=k=>({[k]:true});
+  assert.equal(DIC({},d(2026,12,1),oc('2026-12-14')).visited,3);
+  assert.equal(DIC({},d(2026,12,1),oc('2026-12-07')).visited,2);                     // semana con festivo
+  assert.equal(DIC(vacs(['2026-12-16']),d(2026,12,1),oc('2026-12-14')).remaining,7);  // meta 9, crédito 2
+  assert.equal(DIC({'2026-12-15':'office'},d(2026,12,1),oc('2026-12-14')).visited,4); // la visita en semana on-call es extra
+  assert.equal(calcularMes({},2026,10,d(2026,11,2),oc('2026-11-30')).visited,1);      // cruza de mes: noviembre recibe 1 (lun 30)
+  assert.equal(DIC({},d(2026,12,1),oc('2026-11-30')).visited,3);                      // …y diciembre 3
+});
+test('RN-32 los días de una semana on-call no son días libres ni obligatorios',()=>{
+  const s=DIC({},d(2026,12,1),{'2026-12-14':true});
+  assert.equal(DIC().open.length,21); assert.equal(s.open.length,16); assert.ok(!s.open.some(k=>k>='2026-12-14'&&k<='2026-12-18'));
+  const t=DIC({},d(2026,12,14),{'2026-12-21':true,'2026-12-28':true});             // crédito 2 + 3 → faltan 5 en 5 días
+  assert.deepEqual(t.must,['2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18']);
+  assert.deepEqual(DIC({},d(2026,12,14)).must,[]);                                     // sin on-call hay margen
+});
+test('RN-32 semanasOnCall: gana el registro más reciente de cada lunes',()=>{
+  const log=[{id:'a1',ts:1,d:'2026-12-14',note:'📟 On-call'},{id:'a2',ts:2,d:'2026-12-21',note:'📟 On-call'},{id:'a3',ts:3,d:'2026-12-21',note:'Sin on-call'},
+    {id:'a4',ts:4,d:'2026-12-16',note:'📟 On-call'},{id:'a5',ts:5,d:'2026-12-28',note:'Hoy no fui'},
+    {id:'a6',ts:7,d:'2027-01-04',note:'Sin on-call'},{id:'a7',ts:6,d:'2027-01-04',note:'📟 On-call'},{id:'a8',ts:8,d:'mal',note:'📟 On-call'}];
+  assert.deepEqual(O.semanasOnCall(log),{'2026-12-14':true});
+  assert.deepEqual(Object.keys(O.diasOnCall({'2026-12-14':true})),['2026-12-14','2026-12-15','2026-12-16','2026-12-17','2026-12-18','2026-12-19','2026-12-20']);
+  assert.equal(O.lunesDe('2026-12-16'),'2026-12-14'); assert.equal(O.lunesDe('2026-12-20'),'2026-12-14'); assert.equal(O.lunesDe('2026-12-01'),'2026-11-30');
+  assert.equal(O.esRegistroOnCall({note:'Sin on-call'}),true); assert.equal(O.esRegistroOnCall({note:'Hoy no fui'}),false);
 });
 test('RN-05 en semanas que cruzan de mes solo cuentan los días del mes visible',()=>{
   const data={'2026-09-30':'office','2026-09-29':'vacation'};
@@ -318,6 +362,140 @@ test('RN-19 «Hoy no fui» se puede deshacer: quita la marca, oculta el registro
     assert.equal(S.skip['2026-10-08'],undefined); assert.ok(!S.log.some(e=>e.id===id)); assert.equal(S.hidden[id],1,'oculto como un borrado manual');
     assert.equal(av().length,2,'los avisos de ese día se vuelven a crear');
   }finally{ a.cerrar(); }
+});
+test('RN-33 el aviso de las 10:00 trae el enlace de on-call; el de las 4:30 no',()=>{
+  const u='https://x/?d=2026-12-14&r=r10&n=abcd1234';
+  assert.equal(cuerpoAviso('2026-12-14','r10','abcd1234','t','https://x/').description,
+    `Responde con un toque:\n\n🏢 Fui a la oficina\n${u}&a=office\n\n❌ Hoy no fui\n${u}&a=none\n\n🏖️ Día libre\n${u}&a=vacation\n\n📟 Estoy de on-call esta semana\n${u}&a=oncall\n\nVer todas las opciones:\n${u}`);
+  assert.ok(!cuerpoAviso('2026-12-14','r16','abcd1234','t','https://x/').description.includes('oncall'));
+});
+test('RN-33 el crédito on-call cambia qué días son obligatorios en el aviso',()=>{
+  const oc={'2026-12-21':true,'2026-12-28':true};
+  assert.equal(tituloAviso('2026-12-15','r10',{},d(2026,12,14),oc),'⚠️ Hoy tienes que ir a la oficina');
+  assert.equal(tituloAviso('2026-12-15','r10',{},d(2026,12,14)),C.slotOf('r10').title);
+});
+test('RN-33 una semana on-call (también marcada en otro dispositivo) no tiene avisos; los r10 viejos reciben el enlace una vez',async()=>{
+  const otro={id:'oc01',ts:ms('2026-10-06T08:00:00'),d:'2026-10-19',from:null,to:null,src:'manual',note:'📟 On-call',dev:'otro',up:true};
+  const u='http://localhost:8765/?d=2026-10-08&r=r10&n=aaaa0006';   // aviso r10 con el texto de v19–v22 (sin on-call)
+  const viejo={...cuerpoAviso('2026-10-08','r10','aaaa0006',C.slotOf('r10').title,'http://localhost:8765/'),
+    description:`Responde con un toque:\n\n🏢 Fui a la oficina\n${u}&a=office\n\n❌ Hoy no fui\n${u}&a=none\n\n🏖️ Día libre\n${u}&a=vacation\n\nVer todas las opciones:\n${u}`};
+  const a=await conSesion({ls:{'ot-data-v2':{v:3,data:{},log:[otro]}}},[cuerpoAviso('2026-10-20','r16','aaaa0007',C.slotOf('r16').title,'http://localhost:8765/'),viejo]);
+  try{
+    const S=a.getS(), de=k=>a.google.vivos(S.calId).filter(e=>e.extendedProperties?.private?.date===k);
+    for(const k of ['2026-10-19','2026-10-20','2026-10-21','2026-10-22','2026-10-23']) assert.equal(de(k).length,0,k);
+    assert.equal(de('2026-10-26').length,2);
+    assert.match(de('2026-10-08').find(e=>e.extendedProperties.private.slot==='r10').description,/&a=oncall/);
+    const parches=()=>a.google.log.filter(l=>l.m==='PATCH'&&l.b?.description).length, n=parches();
+    await a.evento('online'); await a.avanzar(1000);
+    assert.equal(parches(),n,'no se vuelve a escribir');
+  }finally{ a.cerrar(); }
+});
+test('RN-33 desde el aviso: «on-call» verificado marca la semana con un toque y se puede deshacer',async()=>{
+  const ls={'ot-data-v2':{v:3,data:{},nonces:{abcdef12:{d:'2026-10-07',slot:'r10'}}}};
+  let a=await app({url:'http://localhost:8765/?d=2026-10-07&r=r10&n=abcdef12&a=oncall',ls});
+  try{
+    const e=a.getS().log.at(-1);
+    assert.deepEqual([e.d,e.note,e.src,e.ok,e.slot,e.ref],['2026-10-05','📟 On-call','notif','ok','r10','abcdef12']);
+    assert.equal(a.$('#sheet').style.display,'none'); assert.equal(a.$('#toast-undo').hidden,false);
+    await a.clic('#toast-undo'); await a.avanzar(100);
+    assert.ok(!a.getS().log.some(x=>x.id===e.id),'deshacer oculta el registro');
+  }finally{ a.cerrar(); }
+  a=await app({url:'http://localhost:8765/?d=2026-10-08&r=r10&n=abcdef12&a=oncall',ls});   // código de otro día
+  try{ assert.equal(a.getS().log.length,0); assert.ok(a.$('[data-pick="oncall"]')); }finally{ a.cerrar(); }
+});
+test('RN-33 desde la hoja de opciones: on-call borra los avisos que quedan de la semana; al deshacer vuelven',async()=>{
+  const a=await conSesion({url:'http://localhost:8765/?d=2026-10-07&r=r10&n=0123abcd'});
+  try{
+    const av=k=>a.google.vivos(a.getS().calId).filter(e=>e.extendedProperties?.private?.kind==='reminder'&&e.extendedProperties.private.date===k);
+    await a.clic('[data-pick="oncall"]'); await a.avanzar(100);
+    for(const k of ['2026-10-07','2026-10-08','2026-10-09']) assert.equal(av(k).length,0,k);
+    assert.equal(av('2026-10-13').length,2);                          // lunes 12 es festivo; la semana siguiente sigue igual
+    await a.clic('#toast-undo'); await a.avanzar(6000);
+    assert.equal(av('2026-10-08').length,2,'vuelven los avisos');
+  }finally{ a.cerrar(); }
+});
+test('RN-33 borrar con 🗑 el registro de on-call quita el on-call al terminar el Deshacer',async()=>{
+  const r={id:'oc02',ts:ms('2026-10-06T08:00:00'),d:'2026-10-05',from:null,to:null,src:'manual',note:'📟 On-call',dev:'x'};
+  const a=await app({ls:{'ot-data-v2':{v:3,data:{},log:[r]}}});
+  try{
+    assert.equal(a.$('.hc-num').textContent,'2');                     // crédito de la semana del 5 oct (regla de octubre: cuota 2)
+    await a.clic('[data-del="oc02"]'); await a.avanzar(6000);
+    assert.equal(a.$('.hc-num').textContent,'0');
+  }finally{ a.cerrar(); }
+});
+test('RN-30/33 al recortar el historial no se pierden los registros de on-call',async()=>{
+  const log=[{id:'oc03',ts:999,d:'2026-09-07',from:null,to:null,src:'manual',note:'📟 On-call',dev:'x'},
+    ...Array.from({length:1005},(_,i)=>({id:`id${i}`,ts:1000+i,d:'2026-09-01',from:null,to:'office',src:'manual',dev:'x'}))];
+  const a=await app({ls:{'ot-data-v2':{v:3,data:{},log}}});
+  try{ await a.tocarDia('2026-10-08'); assert.equal(a.getS().log.length,1000); assert.ok(a.getS().log.some(e=>e.id==='oc03')); }finally{ a.cerrar(); }
+});
+test('RN-30/33 miles de registros de on-call (p. ej. filas de la hoja) no saltan el tope ni sacan los cambios nuevos',async()=>{
+  const log=Array.from({length:1200},(_,i)=>({id:`oc${i}`,ts:1000+i,d:'2026-09-07',from:null,to:null,src:'manual',note:'Sin on-call',dev:'x'}));
+  const a=await app({ls:{'ot-data-v2':{v:3,data:{},log}}});
+  try{
+    await a.tocarDia('2026-10-08'); const l=a.getS().log;
+    assert.ok(l.length<=1000,`quedaron ${l.length}`); assert.equal(l.at(-1).d,'2026-10-08');   // el cambio nuevo no se pierde
+  }finally{ a.cerrar(); }
+});
+test('RN-33 en pantalla: tocar el contador de la semana marca y quita el on-call',async()=>{
+  const a=await app({inicio:'2026-12-01T08:00:00'});
+  try{
+    assert.equal(a.$('.week-ind').dataset.lun,'2026-11-30','la primera fila de diciembre es la semana del 30 nov');
+    assert.equal(a.$('#bk-sub').textContent,'cuota 3 · 1 menos por festivo y por cada día de vacaciones');
+    assert.match(a.$('#stats').textContent,/Descuentos por festivo y vacaciones/);
+    await a.clic('.week-ind[data-lun="2026-12-14"]'); await a.clic('[data-oc="on"]'); await a.avanzar(100);
+    const w=a.$('.week-ind[data-lun="2026-12-14"]');
+    assert.ok(w.classList.contains('oncall')); assert.match(w.getAttribute('aria-label'),/on-call/);
+    assert.equal(a.$('.hc-num').textContent,'3');
+    await a.clic('.week-ind[data-lun="2026-12-14"]'); assert.ok(a.$('[data-oc="off"]'));
+    await a.clic('[data-oc="off"]'); await a.avanzar(100);
+    assert.equal(a.$('.hc-num').textContent,'0');
+    const e=a.getS().log.at(-1); assert.deepEqual([e.d,e.note,e.src],['2026-12-14','Sin on-call','manual']);
+  }finally{ a.cerrar(); }
+});
+test('RN-33 el registro de on-call se lee bien en el historial y en la hoja',async()=>{
+  const e={id:'oc04',ts:ms('2026-12-01T08:00:00'),d:'2026-12-14',from:null,to:null,src:'manual',note:'📟 On-call',dev:'x'};
+  assert.equal(R.srcText(e),'Manual (toque en la app) · 📟 On-call');
+  const a=await app({inicio:'2026-12-01T08:00:00',ls:{'ot-data-v2':{v:3,data:{},log:[e]}}});
+  try{
+    assert.equal(a.mod('adaptadores/google-sheets.js').logRow(e,1.8e12)[4],'ON-CALL');
+    assert.equal(a.mod('adaptadores/google-sheets.js').logRow({...e,note:'Sin on-call'},1.8e12)[4],'QUITAR ON-CALL');
+    assert.match(a.$('#history').textContent,/On-call · semana completa/);
+    a.mod('funcionalidades/historial/historial-dia.js').openDaySheet('2026-12-14');
+    assert.match(a.$('#sheet-body').textContent,/On-call · semana completa/);
+  }finally{ a.cerrar(); }
+});
+test('RN-33 con tiempo real: marcar on-call no borra el lunes que otro dispositivo marcó',async()=>{
+  const oc={id:'oc05',ts:5,d:'2026-10-05',from:null,to:null,src:'notif',note:'📟 On-call'};
+  assert.equal(K.ultimoRegistro([oc],'2026-10-05'),0); assert.equal(K.explained([oc],'2026-10-05',null),false);   // no es un cambio del día
+  const ls={'ot-data-v2':{v:3,data:{},nonces:{abcdef12:{d:'2026-10-07',slot:'r10'}}}};
+  const a=await app({conFirebase:true,inicio:'2026-10-07T10:01:00',ls,url:'http://localhost:8765/?d=2026-10-07&r=r10&n=abcdef12&a=oncall',
+    antes:({fb})=>{ fb.iniciarSesion(); fb.sembrar('users/u1/days/2026-10-05',{type:'office',ts:ms('2026-10-05T09:00:00'),dev:'otro'}); }});
+  try{
+    await a.avanzar(1000);
+    assert.equal(a.getS().data['2026-10-05'],'office'); assert.equal(a.fb.st.docs.get('users/u1/days/2026-10-05').type,'office');
+    assert.equal(a.getS().log.at(-1).note,'📟 On-call');
+  }finally{ a.cerrar(); }
+});
+test('RN-30/33 con tiempo real: al recortar el historial tampoco se pierden los registros de on-call',async()=>{
+  const log=[{id:'oc06',ts:999,d:'2026-09-07',from:null,to:null,src:'manual',note:'📟 On-call',dev:'x'},
+    ...Array.from({length:1005},(_,i)=>({id:`id${i}`,ts:1000+i,d:'2026-09-01',from:null,to:'office',src:'manual',dev:'x'}))];
+  const a=await app({conFirebase:true,ls:{'ot-data-v2':{v:3,data:{},log}},antes:({fb})=>fb.iniciarSesion()});
+  try{ await a.avanzar(1000); assert.ok(a.getS().log.length<=1000); assert.ok(a.getS().log.some(e=>e.id==='oc06')); }finally{ a.cerrar(); }
+});
+test('RN-28/33 «Borrar todos» no quita el on-call: los días y semanas marcados no cambian',async()=>{
+  const log=[{id:'oc07',ts:ms('2026-10-06T08:00:00'),d:'2026-10-05',from:null,to:null,src:'manual',note:'📟 On-call',dev:'x'},
+    {id:'m001',ts:ms('2026-10-06T09:00:00'),d:'2026-10-06',from:null,to:'office',src:'manual',dev:'x'}];
+  const a=await app({ls:{'ot-data-v2':{v:3,data:{'2026-10-06':'office'},log}}});
+  try{
+    a.confirmar(true); await a.clic('#btn-log-clear');
+    assert.ok(!a.getS().log.some(e=>e.id==='m001')); assert.ok(a.getS().log.some(e=>e.id==='oc07'));
+    assert.equal(a.$('.hc-num').textContent,'3');                     // 🏢 del 6 (extra) + crédito 2 de la semana on-call
+  }finally{ a.cerrar(); }
+});
+test('RN-31/32 en pantalla: la cuota de una semana partida descuenta los días de vacaciones',async()=>{
+  const a=await app({inicio:'2027-04-01T08:00:00',ls:{'ot-data-v2':{v:3,data:{'2027-04-01':'vacation'}}}});
+  try{ assert.match(a.$('.week-ind').textContent,/\/1$/,'29 mar – 4 abr: en abril solo queda hábil el viernes 2'); }finally{ a.cerrar(); }
 });
 test('RN-18 un evento con ese código que no es un aviso de esta app no verifica: se muestran las opciones',async()=>{
   const ev=cuerpoAviso('2026-10-08','r10','abcd9999',C.slotOf('r10').title,'http://localhost:8765/'), url='http://localhost:8765/?d=2026-10-08&r=r10&n=abcd9999&a=office';

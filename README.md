@@ -29,12 +29,14 @@ Cada regla dice **dónde está en el código**, para cambiarla sin buscar, y tie
 |---|---|---|
 | RN-01 | La meta base es **12 visitas al mes (3 por semana) desde noviembre 2026**; hasta octubre 2026 era **8 (2 por semana)**. Los meses anteriores conservan su regla. | `METAS` en [js/nucleo/constantes.js](js/nucleo/constantes.js), `reglaMes()` en [js/nucleo/meta.js](js/nucleo/meta.js) |
 | RN-02 | Las semanas van de **lunes a domingo**. Lo ideal es la **cuota de la semana** (3 desde noviembre 2026; antes 2). | `weeks()` en [js/nucleo/meta.js](js/nucleo/meta.js) |
-| RN-03 | Una semana con **un festivo o un día libre/vacación** tiene **una visita menos**: cuota **2** en vez de 3 (hasta octubre 2026: 1 en vez de 2). El festivo cuenta **cualquier día**, incluso sábado o domingo. | `calcularMes()` → `hasAdj` |
-| RN-04 | **Meta ajustada = base (12, o 8 hasta octubre 2026) − número de semanas con festivo o día libre** (nunca menos de 0). | `calcularMes()` → `target` |
+| RN-03 | Una semana con **un festivo** tiene **una visita menos**: cuota **2** en vez de 3 (hasta octubre 2026: 1 en vez de 2). El festivo cuenta **cualquier día**, incluso sábado o domingo, y un 🏖️ marcado en sábado o domingo cuenta como festivo de esa semana. Hasta noviembre 2026, un día libre/vacación entre semana también restaba **una por semana**; desde diciembre 2026 resta **uno por día** (RN-31). | `calcularMes()` → `hasAdj` |
+| RN-04 | **Meta ajustada = base (12, o 8 hasta octubre 2026) − descuentos** (nunca menos de 0). Descuentos: semanas con festivo o día libre (hasta noviembre 2026); desde diciembre 2026, semanas con festivo + días hábiles de vacaciones (RN-31). | `calcularMes()` → `adjN`, `target` |
 | RN-05 | **Semanas que cruzan de mes:** se muestran completas, pero solo cuentan los días del mes visible (visitas, festivos y días libres). Ningún día suma en dos meses. | `calcularMes()` → `inMonth` |
 | RN-06 | Una **visita** es un día marcado como 🏢 Oficina, incluido un festivo entre semana. Las visitas por encima de la meta cuentan como extra. | `calcularMes()` → `visited` |
+| RN-31 | **Desde diciembre 2026, cada día de vacaciones resta 1 día de oficina** (política de la empresa, v23): cada 🏖️ de lunes a viernes que no es festivo baja en 1 la meta del mes y la cuota de su semana (mínimo 0). 6 días hábiles de vacaciones → la meta baja 6. Un festivo marcado 🏖️ no se descuenta dos veces. | `vacPorDia` en `METAS` ([js/nucleo/constantes.js](js/nucleo/constantes.js)), `calcularMes()` |
+| RN-32 | **Semana on-call** (soporte 24/7, v23): la semana cuenta como cumplida. Suma como visitas la cuota de esa semana dentro del mes: `mín(cuota, días lun–vie del mes sin festivo ni 🏖️)` — 3 normalmente, 2 con festivo, menos con vacaciones; nunca regala visitas para otras semanas. Una semana que cruza de mes reparte su parte a cada mes (la del 30 nov–6 dic: 1 a noviembre, 3 a diciembre). Los 🏢 de esa semana cuentan como extra. Sus días no son *días hábiles libres* ni obligatorios. | `semanasOnCall()` en [js/nucleo/oncall.js](js/nucleo/oncall.js), `calcularMes(…, onCall)` |
 
-**Ejemplos:** octubre 2026 (regla anterior) tiene el festivo del lunes 12 (Día de la Raza). Esa semana tiene cuota 1 → meta = 8 − 1 = **7**. Noviembre 2026 (regla nueva) tiene los festivos del lunes 2 y el lunes 16. Esas dos semanas tienen cuota 2 → meta = 12 − 2 = **10**.
+**Ejemplos:** octubre 2026 (regla anterior) tiene el festivo del lunes 12 (Día de la Raza). Esa semana tiene cuota 1 → meta = 8 − 1 = **7**. Noviembre 2026 (regla nueva) tiene los festivos del lunes 2 y el lunes 16. Esas dos semanas tienen cuota 2 → meta = 12 − 2 = **10**. Diciembre 2026 (vacaciones por día) tiene los festivos del martes 8 y el viernes 25 → meta **10**; con vacaciones del 21 al 31 (8 días hábiles) la meta queda en 12 − 2 − 8 = **2**. Si además marcas on-call la semana del 14, esa semana suma 3.
 
 ### 1.2 Alertas: margen y días obligatorios
 
@@ -94,7 +96,8 @@ Cada regla dice **dónde está en el código**, para cambiarla sin buscar, y tie
 | RN-16 | Solo de **lunes a viernes**, sin festivos, en días **sin marcar**, y solo para horas que aún no pasaron. Se programan **21 días** hacia adelante. | `avisosDeseados()` en [js/nucleo/avisos.js](js/nucleo/avisos.js), `HORIZON` |
 | RN-17 | Al **responder** un día (*Fui a la oficina*, *Día libre* u *Hoy no fui*) se borran sus avisos, también el que ya sonó (si confirmas a las 11, no suena el de las 4:30). Sin respuesta, los avisos de hoy se quedan hasta que termina el día, para que puedas responder desde ellos; los de **días que ya pasaron** se borran en la siguiente sincronización, sin importar cuántos días lleves sin conectarte. El evento del día (🏢 / 🏖️) queda en el calendario como registro. | `avisoSobra()` en [js/nucleo/avisos.js](js/nucleo/avisos.js), aplicada en `syncRemindersForDate()` y `reconcileReminders()` de [js/funcionalidades/avisos/programar.js](js/funcionalidades/avisos/programar.js) |
 | RN-18 | Cada aviso trae **un enlace por respuesta** (*🏢 Fui a la oficina*, *❌ Hoy no fui*, *🏖️ Día libre*: se registra con un toque, sin pasar por las opciones) y uno que abre **todas las opciones**. Todos llevan un **código único**. Al abrirlo, la app verifica que el código corresponda a ese día: **Aviso ✓** (verificado), **Aviso ⚠** (no coincide) o **Aviso ?** (no se pudo verificar). Una respuesta con un toque **solo se registra si el código se verificó** (Aviso ✓). Sin código, con un código que no coincide o que no se pudo verificar (por ejemplo sin conexión), se muestran las opciones para que confirmes: así un enlace armado por otra persona no cambia tus días (v20). Los avisos creados antes de la v19 reciben los enlaces nuevos en la siguiente sincronización (una sola vez). | `textoAviso()` en [js/nucleo/avisos.js](js/nucleo/avisos.js), `RESPUESTAS` en [js/nucleo/constantes.js](js/nucleo/constantes.js), `verifyNonce()` en [js/funcionalidades/avisos/enlace.js](js/funcionalidades/avisos/enlace.js) |
-| RN-19 | Desde el aviso se puede responder **Fui a la oficina**, **Día libre** u **Hoy no fui**. *Hoy no fui* no cambia el día, pero cancela el aviso que quede ese día y queda registrado; tiene **Deshacer** durante 5 s (v22). Un código de aviso solo se acepta si el evento es un aviso de esta app (`kind:reminder` y `appId`). El registro llega a tus otros dispositivos con el historial compartido, así que ninguno vuelve a crear avisos para ese día. | `openNotifSheet()` y `registrar()` en [js/funcionalidades/avisos/enlace.js](js/funcionalidades/avisos/enlace.js), `diasNoFui()` en [js/nucleo/avisos.js](js/nucleo/avisos.js) |
+| RN-19 | Desde el aviso se puede responder **Fui a la oficina**, **Día libre**, **Hoy no fui** o, en el de las 10:00, **Estoy de on-call esta semana** (RN-33). *Hoy no fui* no cambia el día, pero cancela el aviso que quede ese día y queda registrado; tiene **Deshacer** durante 5 s (v22). Un código de aviso solo se acepta si el evento es un aviso de esta app (`kind:reminder` y `appId`). El registro llega a tus otros dispositivos con el historial compartido, así que ninguno vuelve a crear avisos para ese día. | `openNotifSheet()` y `registrar()` en [js/funcionalidades/avisos/enlace.js](js/funcionalidades/avisos/enlace.js), `diasNoFui()` en [js/nucleo/avisos.js](js/nucleo/avisos.js) |
+| RN-33 | **Marcar on-call** (v23): tocando el **contador de la semana** en el calendario (hoja con *📟 Estoy de on-call esta semana* / *Quitar on-call*, cualquier semana) o con el enlace **📟 Estoy de on-call esta semana** del aviso de las **10:00** (`a=oncall`, con la misma verificación de código que RN-18). Tiene **Deshacer** durante 5 s. Se guarda como un registro del historial en el **lunes** de la semana (nota *📟 On-call* o *Sin on-call*); gana el más reciente, llega a tus otros dispositivos con el historial compartido y borrarlo con 🗑 quita el on-call (*Borrar todos* no borra los registros de on-call). No cuenta como un cambio del lunes: no compite con lo que marcaste ese día en otro dispositivo (RN-23, RN-29). Una semana on-call **no tiene avisos**: al marcarla se borran los que quedan. Los avisos de las 10:00 que ya estaban programados reciben el enlace nuevo una sola vez. Al recortar el historial (RN-30) no se pierden los 200 registros de on-call más nuevos (el tope evita que miles de filas de on-call de la hoja saquen los cambios nuevos). | `marcarOnCall()` y `openWeekSheet()` en [js/funcionalidades/marcar-dia/oncall.js](js/funcionalidades/marcar-dia/oncall.js), `semanasOnCall()` y `diasOnCall()` en [js/nucleo/oncall.js](js/nucleo/oncall.js) |
 
 ### 1.6 Sincronización y conflictos
 
@@ -163,10 +166,12 @@ flowchart TD
   B --> C{"¿La semana tiene festivo o<br/>día libre dentro del mes?"}
   C -->|Sí| D["Cuota 2<br/>(1 hasta oct. 2026)"]
   C -->|No| E["Cuota 3<br/>(2 hasta oct. 2026)"]
-  D --> F["Meta = 12 − semanas con festivo o día libre<br/>(8 − … hasta oct. 2026)"]
-  E --> F
-  F --> G["Faltan = meta − visitas del mes"]
-  G --> H["Libres = lun–vie desde hoy,<br/>sin festivo y sin marcar"]
+  D --> V["Desde dic. 2026: cuota − 1<br/>por cada día hábil de vacaciones"]
+  E --> V
+  V --> F["Meta = 12 − descuentos<br/>(semanas con festivo + días de vacaciones)"]
+  F --> W["Visitas = 🏢 + cuota de cada<br/>semana on-call"]
+  W --> G["Faltan = meta − visitas del mes"]
+  G --> H["Libres = lun–vie desde hoy, sin festivo,<br/>sin marcar y fuera de semanas on-call"]
   H --> I["Margen = libres − faltan"]
   I --> J{"¿Margen?"}
   J -->|"Meta cumplida"| K["✅ Meta cumplida"]
@@ -312,7 +317,7 @@ flowchart TB
 
 | Capa | Qué contiene | Qué puede usar |
 |---|---|---|
-| `nucleo/` | Las reglas de negocio (RN-01 a RN-30) como funciones puras: reciben datos y devuelven una decisión. | Solo otras partes del núcleo. **Nunca** la pantalla, la red, `localStorage` ni el reloj. |
+| `nucleo/` | Las reglas de negocio (RN-01 a RN-33) como funciones puras: reciben datos y devuelven una decisión. | Solo otras partes del núcleo. **Nunca** la pantalla, la red, `localStorage` ni el reloj. |
 | `estado/` | El objeto `S` con todo lo que la app sabe, la fecha de hoy y el guardado en el dispositivo. | Núcleo, y los adaptadores básicos (errores, ids). |
 | `adaptadores/` | Lo único que habla con el exterior: Google (`gcal()`), Calendar, Sheets/Drive, Firebase, `crypto` y el registro de errores. Sin reglas de negocio. | Núcleo y estado. |
 | `funcionalidades/` | Cada función de la app: toma las decisiones del núcleo y las ejecuta con los adaptadores; dibuja su parte de la pantalla. | Todo lo anterior. |
@@ -322,7 +327,7 @@ Son **módulos ES** (`import`/`export`): cada archivo declara qué usa de los de
 
 Estas reglas no son solo una sugerencia: [tests/estructura.test.mjs](tests/estructura.test.mjs) falla si el núcleo usa la pantalla o la red, si una capa importa a una de afuera, si un módulo queda suelto o si falta en `sw.js`.
 
-### 4.2 Los 34 módulos
+### 4.2 Los 36 módulos
 
 ```
 js/
@@ -331,11 +336,12 @@ js/
 │   ├── constantes.js                      METAS, UNDO_MS, HORIZON, SLOTS, SCOPES, APP_VER, TYPE_LBL…
 │   ├── fechas.js                          claves 'AAAA-MM-DD', semana ISO, formatos
 │   ├── festivos.js                        RN-14 festivos de Colombia
-│   ├── meta.js                            RN-01..10 calcularMes(), estadoMes()
+│   ├── meta.js                            RN-01..10, 31, 32 calcularMes(), estadoMes()
 │   ├── marcado.js                         RN-11 siguienteEstado()
 │   ├── avisos.js                          RN-15..19 avisosDeseados(), avisoSobra(), diasNoFui(), textoAviso(), cuerpoAviso()
 │   ├── conflictos.js                      RN-21..25, 29 quién gana; classify(), explained()
-│   └── registro.js                        RN-26 textos del origen, validar un registro
+│   ├── registro.js                        RN-26 textos del origen, validar un registro
+│   └── oncall.js                          RN-32, 33 semanasOnCall(), diasOnCall(), lunesDe()
 ├── estado/
 │   ├── estado.js                          S y la fecha de hoy
 │   └── almacenamiento.js                  save(), load() con validación, sesión de Google
@@ -351,6 +357,7 @@ js/
 │   ├── mes/vista.js                       resumen, alerta, calendario, festivos, semana a semana
 │   ├── mes/navegacion.js                  cambiar de mes, deslizar, Escape
 │   ├── marcar-dia/marcar.js               applyChange(), toggle(), deshacer
+│   ├── marcar-dia/oncall.js               marcarOnCall(), hoja de la semana (RN-33)
 │   ├── avisos/programar.js                crear/corregir/borrar avisos en Calendar
 │   ├── avisos/enlace.js                   abrir un aviso, verificar su código y registrar la respuesta
 │   ├── historial/registro.js              logChange(), subir a la hoja, ocultar
@@ -411,15 +418,15 @@ npm test
 | Archivo | Qué garantiza | Cantidad |
 |---|---|---|
 | [equivalencia.test.mjs](tests/equivalencia.test.mjs) | **La app se comporta exactamente igual que la v15.** Cada escenario se ejecuta en las dos versiones con el mismo reloj, los mismos datos y el mismo Google/Firebase falsos, y después de cada paso compara: estado, `localStorage`, el HTML de cada tarjeta, **cada llamada a Google** (método, URL y cuerpo, en orden), cada escritura en Firestore y cada diálogo. Las reglas que cambiaron a propósito desde la v15 se cargan como eran (ver abajo). | 37 escenarios + 18 aleatorios |
-| [reglas.test.mjs](tests/reglas.test.mjs) | Cada regla de negocio RN-01 a RN-30, con valores esperados escritos a mano (por ejemplo, los festivos oficiales de 2026 o el ejemplo del 26 de octubre). | 43 pruebas |
+| [reglas.test.mjs](tests/reglas.test.mjs) | Cada regla de negocio RN-01 a RN-33, con valores esperados escritos a mano (por ejemplo, los festivos oficiales de 2026, el ejemplo del 26 de octubre o las vacaciones de diciembre). | 61 pruebas |
 | [paridad.test.mjs](tests/paridad.test.mjs) | Cada función del núcleo da el mismo resultado que la original de la v15 en miles de entradas: festivos 1900–2200, la meta de cada mes de 2024 a octubre 2026 con datos aleatorios, cada fecha 2020–2030, títulos y eventos de avisos (salvo su texto, que cambió en la v19), filas de la hoja. | 9 pruebas |
 | [robustez.test.mjs](tests/robustez.test.mjs) | El control de errores: datos guardados dañados, entradas inválidas, Firestore con datos raros o que rechaza escrituras, Google sin red, almacenamiento lleno, una tarjeta que falla. | 10 pruebas |
-| [seguridad.test.mjs](tests/seguridad.test.mjs) | Una prueba por hallazgo de la auditoría de seguridad: enlaces sin código verificado, HTML desde la hoja o Firestore, errores con HTML, calendarios ajenos, datos a Calendar, registros con fecha futura, ids ocultos inválidos y la app dentro de un iframe. | 11 pruebas |
+| [seguridad.test.mjs](tests/seguridad.test.mjs) | Una prueba por hallazgo de la auditoría de seguridad: enlaces sin código verificado, HTML desde la hoja o Firestore, errores con HTML, calendarios ajenos, datos a Calendar, registros con fecha futura, ids ocultos inválidos y la app dentro de un iframe. | 12 pruebas |
 | [estructura.test.mjs](tests/estructura.test.mjs) | Las reglas de arquitectura de la sección 4.1, la lista de `sw.js`, que existan los archivos que piden `sw.js`, el manifiesto e `index.html`, la versión y que no haya `catch` vacíos. | 10 pruebas |
 
 **Cómo funciona el entorno de pruebas** ([tests/entorno/](tests/entorno/)): la app corre en un navegador simulado (jsdom) con un reloj falso que solo avanza cuando la prueba lo pide, y con Google Calendar, Drive, Sheets, Google Identity Services y Firebase falsos que guardan sus datos en memoria y registran cada llamada. Así cada escenario es determinista y se puede repetir idéntico.
 
-**Si cambias el comportamiento a propósito** (una regla nueva, un texto distinto), la prueba de equivalencia de ese escenario va a fallar mostrando exactamente qué cambió. Revisa que el cambio sea el esperado, escribe la prueba de la regla en `reglas.test.mjs` y agrega a [tests/entorno/como-v15.mjs](tests/entorno/como-v15.mjs) la línea nueva (`de`) con la de la v15 (`a`): así la equivalencia sigue comparando todo lo demás. Hoy están ahí la meta desde noviembre 2026 (RN-01) y los avisos de la v19 (RN-17 a RN-19). La copia de referencia `tests/referencia-v15/` no se toca: representa cómo funcionaba la app antes de la reestructuración.
+**Si cambias el comportamiento a propósito** (una regla nueva, un texto distinto), la prueba de equivalencia de ese escenario va a fallar mostrando exactamente qué cambió. Revisa que el cambio sea el esperado, escribe la prueba de la regla en `reglas.test.mjs` y agrega a [tests/entorno/como-v15.mjs](tests/entorno/como-v15.mjs) la línea nueva (`de`) con la de la v15 (`a`): así la equivalencia sigue comparando todo lo demás. Hoy están ahí la meta desde noviembre 2026 (RN-01, que también deja afuera las vacaciones por día de RN-31), los avisos de la v19 (RN-17 a RN-19) y el on-call de la v23 en avisos y pantalla (RN-33). La copia de referencia `tests/referencia-v15/` no se toca: representa cómo funcionaba la app antes de la reestructuración.
 
 ### 4.6 Probar en local
 
@@ -745,8 +752,10 @@ Los festivos se calculan **automáticamente** para cualquier año:
 ### 📊 Lógica de la meta
 
 - **Base:** 12 visitas por mes (3 por semana) desde noviembre 2026; hasta octubre 2026 eran 8 (2 por semana)
-- **Semana con festivo o vacación:** cuota = 2 (en vez de 3); hasta octubre 2026, 1 en vez de 2
-- **Meta ajustada:** `12 − número de semanas con festivo/vacación` (hasta octubre 2026: `8 − …`)
+- **Semana con festivo:** cuota = 2 (en vez de 3); hasta octubre 2026, 1 en vez de 2
+- **Vacaciones:** desde diciembre 2026, **cada día hábil de vacaciones resta 1** de la meta y de la cuota de su semana (6 días → 6 menos). Hasta noviembre 2026 restaban una por semana, como un festivo
+- **Meta ajustada:** `12 − semanas con festivo − días de vacaciones` (hasta noviembre 2026: `12 − semanas con festivo/vacación`; hasta octubre 2026: `8 − …`)
+- **On-call:** una semana marcada 📟 on-call cuenta como cumplida (suma su cuota: 3, o 2 con festivo) y no tiene avisos
 - Los festivos cuentan **cualquier día de la semana**, incluso sábado o domingo
 - **Semanas que cruzan de mes:** la semana se muestra completa, pero solo cuentan los días del mes visible (visitas, festivos y vacaciones). Ningún día suma en dos meses.
 - **Lo ideal es la cuota de cada semana (3), pero lo que manda es la meta del mes.** La app cuenta los **días hábiles libres** que quedan (lunes a viernes, desde hoy, sin festivos y sin días ya marcados) y los compara con las visitas que te faltan:
@@ -773,6 +782,7 @@ Los festivos se calculan **automáticamente** para cualquier año:
 | 1 clic (festivo entre semana) | 🏢 Fui a la oficina |
 | 2 clics (festivo entre semana) | Quitar |
 | 1 clic (fin de semana) | 🏖️ Marcar festivo |
+| Tocar el contador de la semana (a la izquierda de cada fila) | 📟 Marcar o quitar on-call esa semana |
 | 2 clics (fin de semana) | Quitar |
 | Mantener presionado | Ver historial del día |
 

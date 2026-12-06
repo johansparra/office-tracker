@@ -11,6 +11,7 @@ import { ultimoRegistro, decidirDiaRemoto } from '../../nucleo/conflictos.js';
 import { reportar } from '../../adaptadores/errores.js';
 import { iniciarFirebase, setUsuario, fbOn, clean, escucharDias, escucharLog, escucharOcultos, escribir, lote } from '../../adaptadores/firestore.js';
 import { timers } from '../marcar-dia/marcar.js';
+import { recortar } from '../historial/registro.js';
 import { render } from '../../ui/render.js';
 
 let fbUnsub=[], fbFirst={};
@@ -95,7 +96,7 @@ function onFsLog(snap){
     if(ops.length) lote(ops).catch(fbErr);
   }
   S.log=S.log.filter(e=>!S.hidden[e.id]).sort((a,b)=>a.ts-b.ts);
-  if(S.log.length>1000) S.log.splice(0,S.log.length-1000);
+  recortar();   // RN-30, sin perder los registros de on-call (RN-33)
   save(); render();
 }
 function onFsHidden(snap){

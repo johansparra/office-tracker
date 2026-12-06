@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════
-// ENLACE DESDE EL AVISO (?d=AAAA-MM-DD&r=r10|r16&n=código[&a=office|none|vacation]) — RN-18, RN-19
+// ENLACE DESDE EL AVISO (?d=AAAA-MM-DD&r=r10|r16&n=código[&a=office|none|vacation|oncall]) — RN-18, RN-19, RN-33
 // ═══════════════════════════════════════════════════════════
 import { S } from '../../estado/estado.js';
 import { save, online } from '../../estado/almacenamiento.js';
@@ -11,6 +11,7 @@ import { IC, tchip } from '../../ui/iconos.js';
 import { openSheet, closeSheet } from '../../ui/movimiento.js';
 import { render } from '../../ui/render.js';
 import { applyChange, avisoConDeshacer } from '../marcar-dia/marcar.js';
+import { marcarOnCall } from '../marcar-dia/oncall.js';
 import { logChange, deleteLog } from '../historial/registro.js';
 import { enqueue } from '../sincronizacion/sincronizar.js';
 import { syncRemindersForDate } from './programar.js';
@@ -52,6 +53,7 @@ export async function openNotifSheet(link){
         <button class="btn-p press" data-pick="office">${IC.office}Fui a la oficina</button>
         <button class="btn-s opt t-vacation press" data-pick="vacation">${IC.vacation}<span>Día libre</span></button>
         <button class="btn-s opt press" data-pick="none">${IC.x}<span>Hoy no fui</span></button>
+        <button class="btn-s opt press" data-pick="oncall">${IC.oncall}<span>Estoy de on-call esta semana</span></button>
         <button class="btn-s btn-ghost press" data-pick="close">Cerrar</button>
       </div>`);
     document.querySelectorAll('[data-pick]').forEach(b=>b.addEventListener('click',()=>pick(b.dataset.pick)));
@@ -72,9 +74,10 @@ export async function openNotifSheet(link){
   paint();
   if(link.nonce){ ok=await verifyNonce(link.d,link.nonce); const sh=document.getElementById('sheet'); if(sh.style.display!=='none'&&!sh.dataset.closing) paint(); }
 }
-// RN-19: registra la respuesta al aviso: Fui a la oficina (office), Día libre (vacation) u Hoy no fui (none)
+// RN-19: registra la respuesta al aviso: Fui a la oficina (office), Día libre (vacation), Hoy no fui (none) u on-call (RN-33)
 function registrar(link,v,ok){
   const meta={slot:link.slot,ref:link.nonce||'',ok};
+  if(v==='oncall') return marcarOnCall(link.d,true,'notif',meta);
   if(v==='none'){
     // «Hoy no fui» no cambia el día, pero cancela el aviso que quede y queda registrado
     const cur=S.data[link.d]||null, antes=S.skip[link.d];

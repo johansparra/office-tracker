@@ -2,7 +2,7 @@
 // ÍCONOS DE LA INTERFAZ (SVG en línea) y chips de estado
 // Los emojis de TYPE_LBL no se tocan: classify() los usa en Calendar.
 // ═══════════════════════════════════════════════════════════
-import { TYPE_UI } from '../nucleo/constantes.js';
+import { TYPE_UI, NOTA_ONCALL } from '../nucleo/constantes.js';
 
 const svg=d=>`<svg class="ic" viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
 export const IC={
@@ -21,12 +21,15 @@ export const IC={
   trash:svg('<path d="M2.8 4.3h10.4M6.3 4.3V2.8h3.4v1.5M4.2 4.3l.6 8.9h6.4l.6-8.9M6.8 6.8v4M9.2 6.8v4"/>'),
   bolt:svg('<path d="M9 1.8 3.6 9h4l-.8 5.2L12.4 7H8.4z"/>'),
   sheet:svg('<rect x="2.5" y="2" width="11" height="12" rx="1.8"/><path d="M2.5 6h11M2.5 10h11M6.5 6v8"/>'),
+  oncall:svg('<rect x="2" y="5" width="12" height="8.5" rx="1.8"/><path d="M4.6 8h6.8M4.6 10.8h3.6M10.2 1.8a3.4 3.4 0 0 1 2.7 1.6"/>'),   // buscapersonas (RN-33)
 };
 export const FLAG='<i class="co" aria-label="Festivo Colombia"></i>';
 // Estado de un día solo de los valores conocidos: nunca se arma una clase o un ícono con un texto que llegó de afuera
 const est=t=>t==='office'||t==='vacation'?t:'null';
 export const tchip=t=>`<span class="tchip t-${est(t)}">${IC[est(t)]}${TYPE_UI[est(t)]}</span>`;
 export const tico=t=>`<span class="t-${est(t)}">${IC[est(t)]}</span>`;
+// Registro de on-call en el historial (RN-33): en vez de «estado → estado»
+export const tOnCall=e=>`${IC.oncall}${e.note===NOTA_ONCALL?'On-call':'Sin on-call'} · semana completa`;
 // ═══ Escapar texto para innerHTML (seguridad): todo dato que no sea de la app pasa por aquí ═══
 const ENT={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>ENT[c]);

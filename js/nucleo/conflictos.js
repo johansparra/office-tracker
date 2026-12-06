@@ -2,6 +2,7 @@
 // QUIÉN GANA CUANDO HAY DIFERENCIAS (RN-21..RN-25, RN-29)
 // Solo deciden; quien ejecuta (llamar a Google, escribir en Firestore) es funcionalidades/sincronizacion.
 // ═══════════════════════════════════════════════════════════
+import { esRegistroOnCall } from './oncall.js';
 
 // RN-21: qué representa un evento del calendario Office Tracker
 export function classify(ev){
@@ -40,12 +41,13 @@ export const elegirEvento=(evs,idConocido)=>evs.find(e=>e.id===idConocido)||evs[
 
 // RN-29: ¿el cambio que trae Calendar ya está explicado por el último registro de ese día
 // (por ejemplo, de otro dispositivo)? Entonces no se registra otra vez como «Calendar».
+// Los registros de on-call van en el lunes pero no son cambios de ese día: no cuentan aquí (RN-33)
 export function explained(log,ds,to){
   let last=null;
-  for(const e of log) if(e.d===ds&&(!last||e.ts>=last.ts)) last=e;
+  for(const e of log) if(e.d===ds&&!esRegistroOnCall(e)&&(!last||e.ts>=last.ts)) last=e;
   return !!last&&(last.to??null)===to;
 }
-export const ultimoRegistro=(log,ds)=>log.reduce((m,e)=>e.d===ds&&e.ts>m?e.ts:m,0);
+export const ultimoRegistro=(log,ds)=>log.reduce((m,e)=>e.d===ds&&!esRegistroOnCall(e)&&e.ts>m?e.ts:m,0);
 
 // RN-22 (sin Firebase): pendiente en el dispositivo → gana el dispositivo; si no, gana Calendar
 export const importarDeCalendar=({pendiente,local,calendario})=>!pendiente&&local!==calendario;

@@ -6,14 +6,17 @@ import { MONTHS, DAYS, DOW, TYPE_UI } from '../../nucleo/constantes.js';
 import { toKey, fromKey, addD, inMonth, fmtDay, fmtDayLong } from '../../nucleo/fechas.js';
 import { getHol } from '../../nucleo/festivos.js';
 import { estadoMes, reglaMes } from '../../nucleo/meta.js';
+import { semanasOnCall } from '../../nucleo/oncall.js';
 import { IC, FLAG } from '../../ui/iconos.js';
 import { toggle } from '../marcar-dia/marcar.js';
+import { openWeekSheet } from '../marcar-dia/oncall.js';
 import { openDaySheet } from '../historial/historial-dia.js';
 
 const dayList=ks=>`<div class="must-days">${ks.map(k=>`<span>${fmtDay(k)}</span>`).join('')}</div>`;
 const hab=x=>`${x} día${x===1?'':'s'} hábil${x===1?'':'es'}`;
-// Cuota que se muestra por semana: no más que sus días hábiles dentro del mes (una semana partida no pide 3 de 1 día)
-const cuota=(w,y,m)=>Math.min(w.quota,Array.from({length:5},(_,i)=>addD(w.mon,i)).filter(d=>inMonth(d,y,m)&&!getHol(d)).length);
+// Cuota que se muestra por semana: no más que sus días hábiles dentro del mes (una semana partida no pide 3 de 1 día);
+// sin festivos ni vacaciones, igual que el crédito on-call de calcularMes() (RN-32)
+const cuota=(w,y,m)=>Math.min(w.quota,Array.from({length:5},(_,i)=>addD(w.mon,i)).filter(d=>inMonth(d,y,m)&&!getHol(d)&&S.data[toKey(d)]!=='vacation').length);
 
 // s: resultado de calcularMes() para el mes visible
 export function renderMes(s){
@@ -21,7 +24,7 @@ export function renderMes(s){
   const mName=MONTHS[month].toLowerCase();
   document.getElementById('nav-title').textContent=`${MONTHS[month]} ${year}`;
   document.getElementById('btn-hoy').hidden=year===now.getFullYear()&&month===now.getMonth();
-  const {sem}=reglaMes(year,month);
+  const {sem,vacPorDia}=reglaMes(year,month), oc=semanasOnCall(S.log);
 
   // Resumen del mes
   const {past,tone,tipo}=estadoMes(s);
@@ -46,7 +49,7 @@ export function renderMes(s){
     <div class="segs ${s.done?'done':''}" role="img" aria-label="${s.visited} de ${s.target} visitas">${Array.from({length:n},(_,i)=>`<i class="seg ${i<s.visited||s.target===0?'on':''}"><b></b></i>`).join('')}</div>
     <div class="kpis">
       <div class="kpi"><div class="kpi-v">${s.target}</div><div class="kpi-l">Meta <b>${reglaMes(year,month).base}−${s.adjN}</b></div></div>
-      <div class="kpi"><div class="kpi-v">${s.adjN}</div><div class="kpi-l">Semanas con festivo o libre</div></div>
+      <div class="kpi"><div class="kpi-v">${s.adjN}</div><div class="kpi-l">${vacPorDia?'Descuentos por festivo y vacaciones':'Semanas con festivo o libre'}</div></div>
       <div class="kpi"><div class="kpi-v">${s.open.length}</div><div class="kpi-l">Días hábiles que quedan</div></div>
     </div>
     ${msg}`;
@@ -57,9 +60,10 @@ export function renderMes(s){
 
   document.getElementById('weeks').innerHTML=s.ws.map(w=>{
     const days=Array.from({length:7},(_,i)=>addD(w.mon,i));
-    const q=cuota(w,year,month), wD=w.visited>=q;
+    const q=cuota(w,year,month), wD=w.visited>=q, lun=toKey(w.mon), on=!!oc[lun];
+    // RN-33: el contador es un botón para marcar on-call cualquier semana
     return `<div class="cal-grid">
-      ${q?`<div class="week-ind ${wD?'done':w.hasAdj?'adj':''}" role="img" title="Semana: ${w.visited} de ${q}" aria-label="Semana: ${w.visited} de ${q}">${wD?IC.check:w.visited}<small>/${q}</small></div>`:'<div class="week-ind none"></div>'}
+      <button class="week-ind press ${on?'oncall':!q?'none':wD?'done':w.hasAdj?'adj':''}" data-lun="${lun}" title="Semana: ${w.visited} de ${q}${on?' · on-call':''}" aria-label="Semana del ${fmtDay(lun)}: ${w.visited} de ${q}${on?', on-call':''}. Toca para marcar on-call">${q||on?`${on?IC.oncall:wD?IC.check:w.visited}<small>/${q}</small>`:''}</button>
       ${days.map((date,di)=>{
         const k=toKey(date), inM=inMonth(date,year,month);
         const isTd=k===toKey(now),colH=getHol(date),st=S.data[k];
@@ -81,7 +85,7 @@ export function renderMes(s){
   festEl.innerHTML=s.mHols.map(([k,n])=>{const d=fromKey(k),p=d<now;return `<div class="fest-row ${p?'past':''}">${FLAG}<span class="fest-d">${DOW[d.getDay()]} ${d.getDate()}</span><span class="fest-name">${n}</span><span class="fest-meta">${p?'ya pasó':`esa semana: ${sem-1}`}</span></div>`;}).join('');
 
   // Desglose semanal
-  document.getElementById('bk-sub').textContent=`cuota ${sem} · ${sem-1} con festivo o libre`;
+  document.getElementById('bk-sub').textContent=vacPorDia?`cuota ${sem} · 1 menos por festivo y por cada día de vacaciones`:`cuota ${sem} · ${sem-1} con festivo o libre`;
   document.getElementById('breakdown').innerHTML=s.ws.filter(w=>cuota(w,year,month)).map(w=>{
       const q=cuota(w,year,month);
       const sl=`${w.mon.getDate()} ${MONTHS[w.mon.getMonth()].slice(0,3).toLowerCase()}`,el=`${w.sun.getDate()} ${MONTHS[w.sun.getMonth()].slice(0,3).toLowerCase()}`;
@@ -90,7 +94,7 @@ export function renderMes(s){
         <div class="bk-lbl">${sl} – ${el}</div>
         <div class="bk-bar-w"><div class="bk-bar" style="transform:scaleX(${p})"></div></div>
         <div class="bk-val">${w.visited}/${q}</div>
-        <div class="bk-ico">${wD?IC.check:w.hasAdj?FLAG:''}</div>
+        <div class="bk-ico">${oc[toKey(w.mon)]?IC.oncall:wD?IC.check:w.hasAdj?FLAG:''}</div>
       </div>`;
     }).join('');
 
@@ -101,4 +105,5 @@ export function renderMes(s){
     el.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); toggle(date); } });
     el.addEventListener('contextmenu',e=>{ e.preventDefault(); openDaySheet(toKey(date)); });
   });
+  document.querySelectorAll('.week-ind[data-lun]').forEach(el=>el.addEventListener('click',()=>openWeekSheet(el.dataset.lun)));
 }

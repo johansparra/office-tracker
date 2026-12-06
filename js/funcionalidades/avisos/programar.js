@@ -7,12 +7,14 @@ import { save } from '../../estado/almacenamiento.js';
 import { HORIZON, SLOTS } from '../../nucleo/constantes.js';
 import { toKey, addD } from '../../nucleo/fechas.js';
 import { avisosDeseados, avisoSobra, diasNoFui, tituloAviso, textoAviso, cuerpoAviso } from '../../nucleo/avisos.js';
+import { semanasOnCall, diasOnCall } from '../../nucleo/oncall.js';
 import { rid } from '../../adaptadores/aleatorio.js';
 import { listEvents, delEvent, crearEvento, actualizarEvento } from '../../adaptadores/google-calendar.js';
 
 const APP_URL=location.origin+location.pathname;
-const titulo=(key,slot)=>tituloAviso(key,slot,S.data,now);
-const noFui=()=>diasNoFui(S.log,S.skip);   // RN-19: «Hoy no fui» de este dispositivo y de los otros
+const titulo=(key,slot)=>tituloAviso(key,slot,S.data,now,semanasOnCall(S.log));
+// Días sin avisos: «Hoy no fui» de este dispositivo y de los otros (RN-19) y semanas on-call (RN-33)
+const noFui=()=>({...diasNoFui(S.log,S.skip),...diasOnCall(semanasOnCall(S.log))});
 
 export async function syncRemindersForDate(key){
   const skip=noFui(), sobra=avisoSobra(key,S.data,skip,toKey(now));   // RN-17
@@ -48,8 +50,8 @@ export async function reconcileReminders(){
     if(p.nonce) S.nonces[p.nonce]={d:p.date,slot:p.slot};
     if(fresh[k]||!p.date||avisoSobra(p.date,S.data,skip,hoy)){ await delEvent(ev.id); continue; }   // duplicado, de un día que pasó o ya respondido
     fresh[k]={id:ev.id,nonce:p.nonce,t:ev.summary};
-    // RN-18: los avisos creados antes de los enlaces para responder con un toque se actualizan una vez con el texto nuevo
-    if(p.nonce&&!ev.description?.includes('&a=')){ const r=await actualizarEvento(ev.id,{description:textoAviso(`${APP_URL}?d=${p.date}&r=${p.slot}&n=${p.nonce}`)}); if(r?.notFound) delete fresh[k]; }
+    // RN-18/33: los avisos creados antes de los enlaces para responder con un toque (y los de las 10:00 sin el de on-call) se actualizan una vez
+    if(p.nonce&&(!ev.description?.includes('&a=')||p.slot==='r10'&&!ev.description.includes('&a=oncall'))){ const r=await actualizarEvento(ev.id,{description:textoAviso(`${APP_URL}?d=${p.date}&r=${p.slot}&n=${p.nonce}`,p.slot==='r10')}); if(r?.notFound) delete fresh[k]; }
   }
   const b=toKey(to);
   for(const k of Object.keys(S.rem)) if(k.split('|')[0]<=b) delete S.rem[k];

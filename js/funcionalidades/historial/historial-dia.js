@@ -7,7 +7,8 @@ import { fromKey, fmtDayLong, fmtTs } from '../../nucleo/fechas.js';
 import { getHol } from '../../nucleo/festivos.js';
 import { srcBadge, srcText } from '../../nucleo/registro.js';
 import { sheetUrl } from '../../adaptadores/google-sheets.js';
-import { IC, FLAG, tchip, tico, esc } from '../../ui/iconos.js';
+import { esRegistroOnCall } from '../../nucleo/oncall.js';
+import { IC, FLAG, tchip, tico, tOnCall, esc } from '../../ui/iconos.js';
 import { openSheet, closeSheet } from '../../ui/movimiento.js';
 import { borrando, borrarConDeshacer } from './registro.js';
 import { render } from '../../ui/render.js';
@@ -26,7 +27,7 @@ export function openDaySheet(key){
       <div class="dl-row">
         <div class="dl-top"><span class="badge ${c}">${esc(l)}</span><span class="dl-ts">${fmtTs(e.ts)}</span>
           <button class="log-del press" data-del="${esc(e.id)}" aria-label="Borrar este registro">${IC.trash}</button></div>
-        <div class="dl-chg">${tico(e.from)}${esc(TYPE_UI[e.from])} <span class="t-null">→</span> ${tico(e.to)}${esc(TYPE_UI[e.to])}</div>
+        <div class="dl-chg">${esRegistroOnCall(e)?tOnCall(e):`${tico(e.from)}${esc(TYPE_UI[e.from])} <span class="t-null">→</span> ${tico(e.to)}${esc(TYPE_UI[e.to])}`}</div>
         <div class="dl-meta">${esc(srcText(e))} · disp. ${esc(e.dev)}${e.dev===S.dev?' (este)':''} · id ${esc(e.id)}</div>
       </div>`;}).join(''):'<p>Sin cambios registrados para este día.</p>'}</div>
     ${S.sheetId?`<p><a class="card-link" href="${sheetUrl()}" target="_blank" rel="noopener">${IC.sheet}Ver el log completo en Google Sheets</a></p>`:''}

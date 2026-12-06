@@ -6,6 +6,7 @@ import { S } from '../../estado/estado.js';
 import { save, hasToken } from '../../estado/almacenamiento.js';
 import { isoTs } from '../../nucleo/fechas.js';
 import { entradaValida, idValido, soloCampos } from '../../nucleo/registro.js';
+import { esRegistroOnCall } from '../../nucleo/oncall.js';
 import { reportar } from '../../adaptadores/errores.js';
 import { rid } from '../../adaptadores/aleatorio.js';
 import { ensureSheet, hojaPerdida, logRow, parseRow, agregarHistorial, agregarOcultos, leerNuevas } from '../../adaptadores/google-sheets.js';
@@ -15,8 +16,10 @@ import { enqueue } from '../sincronizacion/sincronizar.js';
 import { avisoConDeshacer } from '../marcar-dia/marcar.js';
 import { IC } from '../../ui/iconos.js';
 
-const MAX_LOG=1000;   // RN-30
-const recortar=()=>{ if(S.log.length>MAX_LOG) S.log.splice(0,S.log.length-MAX_LOG); };
+const MAX_LOG=1000, MAX_ONCALL=200;   // RN-30
+// Se quitan los más viejos, menos los 200 on-call más nuevos (pocos al año): sin ellos cambiaría la meta de meses pasados (RN-33).
+// El tope evita que miles de filas de on-call de la hoja llenen el dispositivo y saquen los cambios nuevos
+export const recortar=()=>{ let n=S.log.length-MAX_LOG; if(n<=0) return; const oc=new Set(S.log.filter(esRegistroOnCall).slice(-MAX_ONCALL)); S.log=S.log.filter(e=>n<=0||oc.has(e)||(n--,false)); };   // también lo usa Firestore
 // Ocultos: tope para que una hoja con miles de ids no llene el almacenamiento del dispositivo (se quitan los más viejos)
 export const MAX_OCULTOS=5000;
 export function recortarOcultos(){ const k=Object.keys(S.hidden); if(k.length>MAX_OCULTOS) for(const id of k.slice(0,k.length-MAX_OCULTOS)) delete S.hidden[id]; }

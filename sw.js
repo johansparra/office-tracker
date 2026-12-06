@@ -1,14 +1,14 @@
 // Sube este número cada vez que publiques cambios en GitHub Pages (y APP_VER en js/nucleo/constantes.js)
-const VERSION = 'v22';
+const VERSION = 'v23';
 const CACHE = `office-tracker-${VERSION}`;
 // Todos los módulos de js/: si agregas un archivo, súmalo aquí (para que la app abra sin internet).
 // La prueba tests/estructura.test.mjs falla si falta alguno.
 const JS = [
   'app',
-  'nucleo/constantes','nucleo/fechas','nucleo/festivos','nucleo/meta','nucleo/marcado','nucleo/avisos','nucleo/conflictos','nucleo/registro',
+  'nucleo/constantes','nucleo/fechas','nucleo/festivos','nucleo/meta','nucleo/marcado','nucleo/avisos','nucleo/conflictos','nucleo/registro','nucleo/oncall',
   'estado/estado','estado/almacenamiento',
   'adaptadores/errores','adaptadores/aleatorio','adaptadores/google-api','adaptadores/google-auth','adaptadores/google-calendar','adaptadores/google-sheets','adaptadores/firestore',
-  'funcionalidades/mes/vista','funcionalidades/mes/navegacion','funcionalidades/marcar-dia/marcar',
+  'funcionalidades/mes/vista','funcionalidades/mes/navegacion','funcionalidades/marcar-dia/marcar','funcionalidades/marcar-dia/oncall',
   'funcionalidades/avisos/programar','funcionalidades/avisos/enlace',
   'funcionalidades/historial/registro','funcionalidades/historial/tarjeta','funcionalidades/historial/historial-dia',
   'funcionalidades/conexion/sesion','funcionalidades/conexion/tarjeta',

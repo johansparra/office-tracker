@@ -73,6 +73,8 @@ test('seguridad: entradaValida exige valores conocidos y textos cortos',()=>{
   assert.equal(R.entradaValida({...ok,id:'a/b'}),false);
   assert.equal(R.entradaValida({...ok,ref:'<b>'}),false);
   assert.equal(R.entradaValida({...ok,src:'notif',ok:'ok',slot:'r10',ref:'abcdef12',note:'Hoy no fui'}),true);
+  assert.equal(R.entradaValida({...ok,note:'📟 On-call'}),true); assert.equal(R.entradaValida({...ok,note:'Sin on-call'}),true);   // RN-33
+  assert.equal(R.entradaValida({...ok,note:'otra'}),false);
   assert.equal(R.entradaValida({...ok,ts:ms('2027-01-01T00:00:00')},ms('2026-10-07T00:00:00')),false,'fecha futura (más de un día)');
   assert.equal(R.entradaValida({...ok,ts:ms('2026-10-07T00:05:00')},ms('2026-10-07T00:00:00')),true,'reloj algo adelantado');
   assert.equal(R.entradaValida({...ok,ts:ms('2026-10-07T02:00:00')},ms('2026-10-07T00:00:00')),false,'dos horas adelante');

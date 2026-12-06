@@ -15,21 +15,27 @@ export function weeks(y,mo){
 }
 // RN-01: regla vigente para el mes (mo: 0–11) → { base, sem }
 export function reglaMes(y,mo){ const k=`${y}-${p2(mo+1)}`; return METAS.filter(r=>r.desde<=k).at(-1); }
-// data: { 'AAAA-MM-DD': 'office'|'vacation' } · now: hoy a las 00:00
-export function calcularMes(data,year,month,now){
-  const {base,sem}=reglaMes(year,month);
+// data: { 'AAAA-MM-DD': 'office'|'vacation' } · now: hoy a las 00:00 · onCall: { lunes: true } (RN-32)
+export function calcularMes(data,year,month,now,onCall={}){
+  const {base,sem,vacPorDia}=reglaMes(year,month);
+  let vacN=0;
   const ws=weeks(year,month).map(w=>{
-    let hasAdj=false,visited=0,openDays=0;
+    const oc=!!onCall[toKey(w.mon)];
+    let hasAdj=false,vac=0,visited=0,openDays=0,hab=0;
     for(let d=new Date(w.mon);d<=w.sun;d=addD(d,1)){
       if(!inMonth(d,year,month)) continue;                    // RN-05
-      const st=data[toKey(d)], h=getHol(d);
-      if(h||st==='vacation') hasAdj=true;                     // RN-03
+      const st=data[toKey(d)], h=getHol(d), we=isWeekend(d);
+      if(h||st==='vacation'&&(we||!vacPorDia)) hasAdj=true;   // RN-03 (🏖️ en fin de semana = festivo de la semana)
+      else if(st==='vacation') vac++;                         // RN-31: cada día hábil de vacaciones resta 1
+      if(!we&&!h&&st!=='vacation') hab++;
       if(st==='office') visited++;                            // RN-06
-      else if(d>=now&&!isWeekend(d)&&!h&&st!=='vacation') openDays++;
+      else if(!oc&&d>=now&&!we&&!h&&st!=='vacation') openDays++;
     }
-    return{...w,hasAdj,quota:hasAdj?sem-1:sem,visited,openDays};
+    vacN+=vac;
+    const quota=Math.max(0,sem-(hasAdj?1:0)-vac);
+    return{...w,hasAdj,quota,visited:visited+(oc?Math.min(quota,hab):0),openDays};   // RN-32: on-call suma la cuota de la semana
   });
-  const adjN=ws.filter(w=>w.hasAdj).length;
+  const adjN=ws.filter(w=>w.hasAdj).length+vacN;              // descuentos: semanas con festivo + días de vacaciones (RN-31)
   const target=Math.max(0,base-adjN);                         // RN-04
   const visited=ws.reduce((s,w)=>s+w.visited,0);
   const remaining=Math.max(0,target-visited);
@@ -43,7 +49,7 @@ export function calcularMes(data,year,month,now){
   // pero lo que manda es la meta del mes: si los días que faltan ≥ los que quedan, todos son obligatorios.
   const open=[];
   for(let d=new Date(Math.max(now,new Date(year,month,1)));inMonth(d,year,month);d=addD(d,1)){
-    const k=toKey(d); if(!isWeekend(d)&&!getHol(d)&&!data[k]) open.push(k);
+    const k=toKey(d); if(!isWeekend(d)&&!getHol(d)&&!data[k]&&!onCall[toKey(monday(d))]) open.push(k);   // RN-32: semana on-call no pide días
   }
   const slack=open.length-remaining;                        // RN-08: días hábiles que aún puedes faltar
   const must=!done&&remaining>0&&slack<=0?open:[];          // RN-10

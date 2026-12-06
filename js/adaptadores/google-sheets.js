@@ -4,10 +4,11 @@
 // ═══════════════════════════════════════════════════════════
 import { S } from '../estado/estado.js';
 import { save } from '../estado/almacenamiento.js';
-import { TZ, SHEET_NAME, SHEET_TAB, HIDE_TAB, FOLDER_NAME, SLOTS, slotOf, TYPE_UI, DOW_L, APP_VER } from '../nucleo/constantes.js';
+import { TZ, SHEET_NAME, SHEET_TAB, HIDE_TAB, FOLDER_NAME, SLOTS, slotOf, TYPE_UI, DOW_L, APP_VER, NOTA_ONCALL } from '../nucleo/constantes.js';
 import { fromKey, isoTs, fmtFull, isoWeek } from '../nucleo/fechas.js';
 import { getHol } from '../nucleo/festivos.js';
 import { srcBadge, srcText } from '../nucleo/registro.js';
+import { esRegistroOnCall } from '../nucleo/oncall.js';
 import { gcal } from './google-api.js';
 
 const enc=encodeURIComponent;
@@ -74,7 +75,7 @@ export function devInfo(){
   return `${os} · ${br} · ${matchMedia('(display-mode: standalone)').matches?'app instalada':'navegador'}`;
 }
 export function logRow(e,upTs){
-  const act=e.src==='notif'&&e.from===e.to?'CONFIRMAR':!e.from?'MARCAR':!e.to?'DESMARCAR':'CAMBIAR';
+  const act=esRegistroOnCall(e)?(e.note===NOTA_ONCALL?'ON-CALL':'QUITAR ON-CALL'):e.src==='notif'&&e.from===e.to?'CONFIRMAR':!e.from?'MARCAR':!e.to?'DESMARCAR':'CAMBIAR';
   const ver=e.src!=='notif'?'—':e.ok==='ok'?'Verificado':e.ok==='bad'?'No coincide':'Sin verificar';
   return [isoTs(e.ts),fmtFull(e.ts),e.id,e.ok==='bad'?'WARN':'INFO',act,srcBadge(e)[1],e.d,DOW_L[fromKey(e.d).getDay()],
     isoWeek(e.d),getHol(fromKey(e.d))||'—',TYPE_UI[e.from],TYPE_UI[e.to],e.slot?slotOf(e.slot)?.label||e.slot:'—',ver,

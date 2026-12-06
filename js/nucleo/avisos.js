@@ -25,15 +25,15 @@ export function diasNoFui(log,skip){
   for(const e of log) if(e?.note===NOTA_NO_FUI&&esClave(e.d)) out[e.d]=true;
   return out;
 }
-// RN-18: texto del evento con un enlace por respuesta y uno que abre todas las opciones
-export function textoAviso(link){
-  const resp=Object.entries(RESPUESTAS).map(([a,t])=>`${t}\n${link}&a=${a}`).join('\n\n');
+// RN-18: texto del evento con un enlace por respuesta y uno que abre todas las opciones (on-call solo con conOnCall, RN-33)
+export function textoAviso(link,conOnCall=false){
+  const resp=Object.entries(RESPUESTAS).filter(([a])=>a!=='oncall'||conOnCall).map(([a,t])=>`${t}\n${link}&a=${a}`).join('\n\n');
   return `Responde con un toque:\n\n${resp}\n\nVer todas las opciones:\n${link}`;
 }
-// RN-10: en un día obligatorio para llegar a la meta, el aviso de las 10:00 lo dice
-export function tituloAviso(key,slot,data,now){
+// RN-10: en un día obligatorio para llegar a la meta, el aviso de las 10:00 lo dice (onCall: semanas on-call, RN-32)
+export function tituloAviso(key,slot,data,now,onCall={}){
   const d=fromKey(key);
-  return slot==='r10'&&calcularMes(data,d.getFullYear(),d.getMonth(),now).must.includes(key)?'⚠️ Hoy tienes que ir a la oficina':slotOf(slot).title;
+  return slot==='r10'&&calcularMes(data,d.getFullYear(),d.getMonth(),now,onCall).must.includes(key)?'⚠️ Hoy tienes que ir a la oficina':slotOf(slot).title;
 }
 // Evento de Google Calendar para un aviso (con los enlaces y su código único, RN-18)
 export function cuerpoAviso(key,slot,nonce,titulo,appUrl){
@@ -42,7 +42,7 @@ export function cuerpoAviso(key,slot,nonce,titulo,appUrl){
     summary:titulo, transparency:'transparent',
     start:{dateTime:`${key}T${p2(sl.h)}:${p2(sl.m)}:00`,timeZone:TZ},
     end:{dateTime:`${key}T${p2(sl.h)}:${p2(sl.m+5)}:00`,timeZone:TZ},
-    description:textoAviso(`${appUrl}?d=${key}&r=${slot}&n=${nonce}`),
+    description:textoAviso(`${appUrl}?d=${key}&r=${slot}&n=${nonce}`,slot==='r10'),
     reminders:{useDefault:false,overrides:[{method:'popup',minutes:0}]},
     extendedProperties:{private:{appId:APP_ID,kind:'reminder',date:key,slot,nonce}}
   };

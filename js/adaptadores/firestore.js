@@ -41,6 +41,7 @@ export const salir=()=>fbAuth?.signOut();
 // includeMetadataChanges: avisa también cuando llega la primera respuesta del servidor (aunque no haya datos)
 const M={includeMetadataChanges:true};
 export const escucharDias=(next,err)=>base().collection('days').onSnapshot(M,next,err);
+// shortcut: un dispositivo nuevo solo recibe los últimos 1000 registros, así que un on-call más viejo (RN-33) no le llega; si pasa, escuchar aparte los de nota on-call
 export const escucharLog=(next,err)=>base().collection('log').orderBy('ts','desc').limit(1000).onSnapshot(M,next,err);
 export const escucharOcultos=(next,err)=>base().collection('hidden').onSnapshot(M,next,err);
 export const escribir=(col,id,data)=>base().collection(col).doc(id).set(data);
