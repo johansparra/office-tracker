@@ -73,6 +73,7 @@ const contar=(src,de)=>typeof de==='string'?src.split(de).length-1:(src.match(ne
 
 // rel: ruta dentro de js/ con «/» (por ejemplo 'nucleo/avisos.js') · usados: índices de COMO_V15 ya aplicados
 export function aplicarComoV15(rel,src,usados){
+  src=src.replace(/\r\n/g,'\n');   // un checkout en Windows deja CRLF y las entradas de varias líneas no coincidirían
   COMO_V15.forEach((c,i)=>{
     if(c.archivo!==rel) return;
     const n=contar(src,c.de);
